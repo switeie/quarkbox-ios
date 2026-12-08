@@ -1,0 +1,66 @@
+name: build-ios-unsigned-ipa
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Toolchain info
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          sw_vers
+
+      - name: Install XcodeGen
+        run: |
+          brew install xcodegen || brew upgrade xcodegen
+          xcodegen --version
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build unsigned .app
+        run: |
+          xcodebuild \
+            -project QuarkBoxIOS.xcodeproj \
+            -scheme QuarkBoxIOS \
+            -configuration Release \
+            -sdk iphoneos \
+            -arch arm64 \
+            -derivedDataPath "$PWD/build/DerivedData" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGN_ENTITLEMENTS="" \
+            SWIFT_VERSION=5.0 \
+            CONFIGURATION_BUILD_DIR="$PWD/build/Release-iphoneos" \
+            clean build
+
+      - name: Package unsigned .ipa
+        run: |
+          set -euo pipefail
+          mkdir -p build/Payload
+          cp -R build/Release-iphoneos/QuarkBox.app build/Payload/
+          plutil -p build/Payload/QuarkBox.app/Info.plist | head -n 40
+          cd build
+          zip -qry QuarkBox-2.0.0-unsigned.ipa Payload
+          ls -lh QuarkBox-2.0.0-unsigned.ipa
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: QuarkBox-unsigned-ipa
+          path: build/QuarkBox-2.0.0-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 30
